@@ -202,12 +202,14 @@ async def _load_mcp_tools(config: AgentSettings) -> tuple[list[BaseTool], bool]:
     any_slack = False
     for name, conn in connections.items():
         try:
-            async with MultiServerMCPClient({name: conn}) as client:  # type: ignore[misc]
-                tools = await client.get_tools()
-                filtered_tools, has_slack = _filter_mcp_tools(tools)
-                mcp_tools.extend(filtered_tools)
-                if has_slack:
-                    any_slack = True
+            # The client is not a context manager (support was removed upstream);
+            # each tool call opens its own session.
+            client = MultiServerMCPClient({name: conn})
+            tools = await client.get_tools()
+            filtered_tools, has_slack = _filter_mcp_tools(tools)
+            mcp_tools.extend(filtered_tools)
+            if has_slack:
+                any_slack = True
         except Exception as e:  # noqa: BLE001
             logger.warning(
                 "Could not connect to %s MCP server: %s. Skipping %s tools.",
@@ -232,12 +234,15 @@ def _filter_mcp_tools(mcp_tools: Sequence[BaseTool]) -> tuple[list[BaseTool], bo
     filtered_tools: list[BaseTool] = []
     has_slack = False
 
+    # Tool names may or may not carry a server prefix, so match the Slack
+    # allowlist directly rather than relying on "slack" appearing in the name.
     for tool_obj in mcp_tools:
-        if "slack" in tool_obj.name:
-            if any(allowed in tool_obj.name for allowed in allowed_slack_tools):
-                filtered_tools.append(tool_obj)
-                has_slack = True
-        elif any(allowed in tool_obj.name for allowed in allowed_github_tools):
+        if any(allowed in tool_obj.name for allowed in allowed_slack_tools):
+            filtered_tools.append(tool_obj)
+            has_slack = True
+        elif "slack" not in tool_obj.name and any(
+            allowed in tool_obj.name for allowed in allowed_github_tools
+        ):
             filtered_tools.append(tool_obj)
     return filtered_tools, has_slack
 
