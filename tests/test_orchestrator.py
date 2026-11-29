@@ -52,7 +52,7 @@ class ScriptedChatModel(BaseChatModel):
     def _llm_type(self) -> str:
         return "scripted"
 
-    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "ScriptedChatModel":  # type: ignore[override]
+    def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> "ScriptedChatModel":
         """Record the bound tools and return self."""
         self.bound_tools = list(tools)
         return self
@@ -96,8 +96,8 @@ def settings() -> AgentSettings:
         _env_file=None,
         MODEL="openai:gpt-4o",
         OPENAI_API_KEY="test-key",
-        aws=AWSSettings(_env_file=None),
-        github=GitHubSettings(
+        aws=AWSSettings(_env_file=None),  # type: ignore[call-arg]
+        github=GitHubSettings(  # type: ignore[call-arg]
             _env_file=None,
             personal_access_token="ghp_test",
             mcp_url="https://github.example/mcp/",
@@ -105,10 +105,10 @@ def settings() -> AgentSettings:
             repo="shop",
             ref="main",
         ),
-        slack=SlackSettings(
+        slack=SlackSettings(  # type: ignore[call-arg]
             _env_file=None, channel_id="C123", mcp_url="http://slack.example/sse"
         ),
-    )  # type: ignore[call-arg]
+    )
 
 
 # --------------------------------------------------------------------------- _require_key
@@ -247,16 +247,20 @@ class FakeMCPClient:
     tools_by_server: dict[str, list[BaseTool] | Exception] = {}
 
     def __init__(self, connections: dict[str, Any]) -> None:
+        """Record the connections and register the instance."""
         self.connections = connections
         FakeMCPClient.instances.append(self)
 
     async def __aenter__(self) -> "FakeMCPClient":
+        """Mirror upstream: context manager use is unsupported."""
         raise NotImplementedError("context manager support was removed upstream")
 
     async def __aexit__(self, *args: object) -> None:
+        """Exit the context."""
         return None
 
     async def get_tools(self) -> list[BaseTool]:
+        """Return or raise the configured result for this server."""
         (name,) = self.connections
         result = self.tools_by_server[name]
         if isinstance(result, Exception):
@@ -307,9 +311,7 @@ class TestLoadMcpTools:
         }
         assert conns["slack"] == {"transport": "sse", "url": "http://slack.example/sse"}
 
-    def test_each_server_gets_its_own_client(
-        self, settings: AgentSettings, fake_mcp: Any
-    ) -> None:
+    def test_each_server_gets_its_own_client(self, settings: AgentSettings, fake_mcp: Any) -> None:
         """One client per server so a failure is isolated."""
         asyncio.run(_load_mcp_tools(settings))
         assert [list(c.connections) for c in fake_mcp.instances] == [["github"], ["slack"]]
@@ -321,9 +323,7 @@ class TestLoadMcpTools:
         github = next(c for c in fake_mcp.instances if "github" in c.connections)
         assert "headers" not in github.connections["github"]
 
-    def test_servers_without_url_are_skipped(
-        self, settings: AgentSettings, fake_mcp: Any
-    ) -> None:
+    def test_servers_without_url_are_skipped(self, settings: AgentSettings, fake_mcp: Any) -> None:
         """Empty MCP URLs mean no connection is attempted."""
         settings.github.mcp_url = ""
         settings.slack.mcp_url = ""
@@ -353,7 +353,7 @@ class TestLoadMcpTools:
         assert has_slack is False
 
 
-# --------------------------------------------------------------------------- _handle_diagnosis_validation
+# -------------------------------------------------------------------- _handle_diagnosis_validation
 
 
 class TestHandleDiagnosisValidation:
@@ -475,7 +475,7 @@ def _run_graph(
     model = ScriptedChatModel(responses=responses)
     graph = build_agent_graph(model, tools or [])
     initial = {"messages": [{"role": "user", "content": "diagnose"}], **state}
-    result = asyncio.run(graph.ainvoke(initial))  # type: ignore[arg-type]
+    result = asyncio.run(graph.ainvoke(initial))
     return result, model
 
 
@@ -505,17 +505,13 @@ class TestBuildAgentGraph:
         """A caller-supplied system message is kept and not doubled."""
         model = ScriptedChatModel(responses=[_ai_tool_call("ErrorDiagnosis", VALID_DIAGNOSIS_ARGS)])
         graph = build_agent_graph(model, [])
-        asyncio.run(
-            graph.ainvoke(
-                {"messages": [SystemMessage(content="custom"), ("user", "go")]}  # type: ignore[arg-type]
-            )
-        )
+        asyncio.run(graph.ainvoke({"messages": [SystemMessage(content="custom"), ("user", "go")]}))
         sent = model.calls[0]
         assert [m.type for m in sent] == ["system", "human"]
         assert sent[0].content == "custom"
 
     def test_tool_call_runs_tool_then_returns_to_agent(self) -> None:
-        """agent -> tools -> agent: the tool result reaches the next model call."""
+        """Agent -> tools -> agent: the tool result reaches the next model call."""
         result, model = _run_graph(
             [
                 _ai_tool_call("lookup_logs", {"query": "5xx"}, "t1"),
@@ -540,7 +536,7 @@ class TestBuildAgentGraph:
         assert len(model.calls) == 2
         feedback = model.calls[1][-1]
         assert isinstance(feedback, ToolMessage)
-        assert feedback.content.startswith("Validation Error: root_cause")
+        assert str(feedback.content).startswith("Validation Error: root_cause")
 
     def test_multiple_diagnoses_are_retried(self) -> None:
         """Duplicate diagnoses loop back rather than ending the run."""
@@ -609,7 +605,8 @@ class TestCreateAtomicSre:
             patch.object(orchestrator, "_get_model", return_value=sentinel_model),
             patch.object(orchestrator, "build_agent_graph", fake_build),
         ):
-            assert asyncio.run(create_atomic_sre(settings)) == "graph"
+            graph: Any = asyncio.run(create_atomic_sre(settings))
+        assert graph == "graph"
         assert captured["model"] is sentinel_model
         return captured["tools"], sentinel_model
 
@@ -657,9 +654,7 @@ class TestDiagnoseError:
 
     def test_returns_diagnosis_and_sends_prompt(self, settings: AgentSettings) -> None:
         """The built prompt is sent and the validated diagnosis returned."""
-        patcher, model = self._patch_agent(
-            [_ai_tool_call("ErrorDiagnosis", VALID_DIAGNOSIS_ARGS)]
-        )
+        patcher, model = self._patch_agent([_ai_tool_call("ErrorDiagnosis", VALID_DIAGNOSIS_ARGS)])
         with patcher:
             diagnosis = asyncio.run(diagnose_error("/aws/ecs/shop", "checkout", 30, settings))
         assert diagnosis.summary == VALID_DIAGNOSIS_ARGS["summary"]
