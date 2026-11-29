@@ -20,3 +20,7 @@ extend-ignore-re = [
     # Ignore blocks between `# spellchecker:off` and `# spellchecker:on`
     "(?s)(#|//|%%)\\s*spellchecker:off.*?\\n\\s*(#|//|%%)\\s*spellchecker:on",
 ]
+
+[default.extend-words]
+# HTTP header name, must keep US spelling.
+Authorization = "Authorization"
