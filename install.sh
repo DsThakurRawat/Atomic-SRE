@@ -50,17 +50,17 @@ chmod +x "$HOME/.local/bin/atomic-sre"
 # Add ~/.local/bin to PATH permanently if it's not already there
 if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
     echo "Configuring PATH to include ~/.local/bin..."
-    
+
     # Check for bash
     if [ -f "$HOME/.bashrc" ] && ! grep -q 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.bashrc"; then
         echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
     fi
-    
+
     # Check for zsh
     if [ -f "$HOME/.zshrc" ] && ! grep -q 'export PATH="$HOME/.local/bin:$PATH"' "$HOME/.zshrc"; then
         echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
     fi
-    
+
     echo "Atomic SRE installed successfully!"
     echo ""
     echo "⚠️  IMPORTANT: To start using the tool, either restart your terminal"
